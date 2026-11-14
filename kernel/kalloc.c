@@ -23,10 +23,16 @@ struct {
   struct run *freelist;
 } kmem;
 
+// REQ B: Arreglo para llevar la cuenta de cuántos procesos apuntan a cada página.
+// PHYSTOP (tope de RAM) / PGSIZE (4096) nos da exactamente el total de páginas del sistema.
+int ref_count[PHYSTOP / PGSIZE]; 
+struct spinlock ref_lock; // El lock para evitar que dos forks simultáneos sumen mal.
+
 void
 kinit()
 {
   initlock(&kmem.lock, "kmem");
+  initlock(&ref_lock, "ref_count"); // REQ B: Inicializamos nuestro lock al bootear.
   freerange(end, (void *)PHYSTOP);
 }
 
@@ -79,4 +85,17 @@ kalloc(void)
   if (r)
     memset((char *)r, 5, PGSIZE); // fill with junk
   return (void *)r;
+}
+
+// REQ B: función la llamamos desde el fork para sumarle 1 al contador.
+void
+inc_ref(uint64 pa)
+{
+  // pa es la dirección física bruta (ej: 0x80004000). Al dividirla por PGSIZE (4096),
+  // sacamos el índice exacto de esa página en nuestro arreglo (ej: índice 524292).
+  int index = pa / PGSIZE; 
+  
+  acquire(&ref_lock); // Bloqueamos para que nadie más toque el arreglo en este milisegundo
+  ref_count[index]++; // Le sumamos 1 porque el hijo nuevo ahora también usa esta memoria
+  release(&ref_lock); // Soltamos el lock
 }

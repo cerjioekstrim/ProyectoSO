@@ -61,6 +61,10 @@ void*           kalloc(void);
 void            kfree(void *);
 void            kinit(void);
 
+// REQ B: Avisamos que existe esta función para poder llamarla desde el fork
+// y aumentar el contador de la memoria compartida.
+void            inc_ref(uint64);
+
 // log.c
 void            initlog(int, struct superblock*);
 void            log_write(struct buf*);
