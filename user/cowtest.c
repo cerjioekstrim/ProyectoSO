@@ -6,10 +6,11 @@
 #include "kernel/memlayout.h"
 #include "user/user.h"
 
-#define TAM_PAGINA 4096
+#define TAM_PAGINA    4096
 #define MEMORIA_TOTAL ((int)(PHYSTOP - KERNBASE))
 
-static char tampon_global[3 * TAM_PAGINA]; // vive en .bss, queda compartido tras fork
+static char
+  tampon_global[3 * TAM_PAGINA]; // vive en .bss, queda compartido tras fork
 static int contador_global = 0;
 
 void

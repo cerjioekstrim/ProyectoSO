@@ -28,13 +28,15 @@ struct {
 // desperdiciar memoria del kernel en direcciones que no existen.
 #define INDICE_PAGINA(pa) (((uint64)(pa) - KERNBASE) / PGSIZE)
 int ref_count[(PHYSTOP - KERNBASE) / PGSIZE];
-struct spinlock ref_lock; // El lock para evitar que dos forks simultáneos sumen mal.
+struct spinlock
+  ref_lock; // El lock para evitar que dos forks simultáneos sumen mal.
 
 void
 kinit()
 {
   initlock(&kmem.lock, "kmem");
-  initlock(&ref_lock, "ref_count"); // REQ B: Inicializamos nuestro lock al bootear.
+  initlock(&ref_lock,
+           "ref_count"); // REQ B: Inicializamos nuestro lock al bootear.
   freerange(end, (void *)PHYSTOP);
 }
 

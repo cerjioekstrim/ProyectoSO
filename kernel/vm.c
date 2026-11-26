@@ -308,19 +308,23 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
     if ((*pte & PTE_V) == 0)
       continue; // physical page hasn't been allocated
 
-    pa = PTE2PA(*pte); // Sacamos la dirección física real donde están los datos del padre
-    flags = PTE_FLAGS(*pte); // Guardamos los permisos originales (lectura, escritura, etc.)
+    pa = PTE2PA(
+      *pte); // Sacamos la dirección física real donde están los datos del padre
+    flags = PTE_FLAGS(
+      *pte); // Guardamos los permisos originales (lectura, escritura, etc.)
 
     // REQ A: Si la página tiene permiso de escritura (PTE_W), se le quita
     // y se marca con nuestro bit COW (PTE_C). Así, si padre o hijo intentan escribir,
     // el hardware del RISC-V se va a quejar y lanzará el Page Fault (Trap).
-    if(flags & PTE_W) {
+    if (flags & PTE_W) {
       // ~PTE_W apaga el bit de escritura, y el | PTE_C enciende el nuestro.
-      flags = (flags & ~PTE_W) | PTE_C; 
-      *pte = PA2PTE(pa) | flags; // Actualizamos al padre para que él también quede como Solo Lectura
+      flags = (flags & ~PTE_W) | PTE_C;
+      *pte =
+        PA2PTE(pa) |
+        flags; // Actualizamos al padre para que él también quede como Solo Lectura
     }
 
-    // REQ A: Acá matamos el kalloc y el memmove original. 
+    // REQ A: Acá matamos el kalloc y el memmove original.
     // mapeamos la tabla del hijo (new) hacia la MISMA dirección física del padre (pa),
     // pasándole los flags que acabamos de ponerle en Solo Lectura + COW.
     if (mappages(new, i, PGSIZE, pa, flags) != 0) {
