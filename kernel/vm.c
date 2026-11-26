@@ -351,6 +351,49 @@ uvmclear(pagetable_t pagetable, uint64 va)
   *pte &= ~PTE_U;
 }
 
+// REQ C: resuelve un fallo de escritura sobre una página Copy-on-Write.
+// Retorna 0 si la página quedó escribible, -1 si la dirección no es una página
+// COW válida o si no hay memoria para la copia.
+int
+resolver_cow(pagetable_t tabla, uint64 va)
+{
+  pte_t *pte;
+  uint64 pa_vieja, pa_nueva;
+  uint flags;
+
+  if (va >= MAXVA)
+    return -1;
+  va = PGROUNDDOWN(va);
+
+  pte = walk(tabla, va, 0);
+  if (pte == 0)
+    return -1;
+  if ((*pte & PTE_V) == 0 || (*pte & PTE_U) == 0 || (*pte & PTE_C) == 0)
+    return -1; // no es una página COW de usuario
+
+  pa_vieja = PTE2PA(*pte);
+  // Nuevos permisos: se devuelve la escritura y se quita la marca COW.
+  flags = (PTE_FLAGS(*pte) | PTE_W) & ~PTE_C;
+
+  // Si ya somos el único dueño (el otro proceso copió o terminó), no hace falta
+  // copiar: basta con volver a permitir la escritura.
+  if (cantidad_ref(pa_vieja) == 1) {
+    *pte = PA2PTE(pa_vieja) | flags;
+    return 0;
+  }
+
+  // Hay más dueños: pedimos una página nueva y copiamos los datos.
+  if ((pa_nueva = (uint64)kalloc()) == 0)
+    return -1;
+  memmove((void *)pa_nueva, (void *)pa_vieja, PGSIZE);
+
+  // Primero apuntamos a la copia y luego soltamos la original, que baja su
+  // contador (y se libera sola si ya nadie más la usa).
+  *pte = PA2PTE(pa_nueva) | flags;
+  kfree((void *)pa_vieja);
+  return 0;
+}
+
 // Copy from kernel to user.
 // Copy len bytes from src to virtual address dstva in a given page table.
 // Return 0 on success, -1 on error.
@@ -373,6 +416,14 @@ copyout(pagetable_t pagetable, uint64 psz, uint64 dstva, char *src, uint64 len)
     }
 
     pte = walk(pagetable, va0, 0);
+    // REQ C: si el kernel va a escribir en una página COW, hay que separarla
+    // antes (el hardware no avisa porque el kernel escribe por dirección física).
+    if (*pte & PTE_C) {
+      if (resolver_cow(pagetable, va0) < 0)
+        return -1;
+      pa0 = walkaddr(pagetable, va0); // la página física cambió
+      pte = walk(pagetable, va0, 0);
+    }
     // forbid copyout over read-only user text pages.
     if ((*pte & PTE_W) == 0)
       return -1;

@@ -64,6 +64,7 @@ void            kinit(void);
 // REQ B: Avisamos que existe esta función para poder llamarla desde el fork
 // y aumentar el contador de la memoria compartida.
 void            inc_ref(uint64);
+int             cantidad_ref(uint64);
 
 // log.c
 void            initlog(int, struct superblock*);
@@ -174,6 +175,7 @@ int             copyin(pagetable_t, uint64, char *, uint64, uint64);
 int             copyinstr(pagetable_t, uint64, char *, uint64, uint64);
 int             ismapped(pagetable_t, uint64);
 uint64          vmfault(pagetable_t, uint64, uint64, int);
+int             resolver_cow(pagetable_t, uint64);
 
 // plic.c
 void            plicinit(void);

@@ -24,8 +24,10 @@ struct {
 } kmem;
 
 // REQ B: Arreglo para llevar la cuenta de cuántos procesos apuntan a cada página.
-// PHYSTOP (tope de RAM) / PGSIZE (4096) nos da exactamente el total de páginas del sistema.
-int ref_count[PHYSTOP / PGSIZE]; 
+// La RAM va de KERNBASE a PHYSTOP, así que indexamos desde KERNBASE para no
+// desperdiciar memoria del kernel en direcciones que no existen.
+#define INDICE_PAGINA(pa) (((uint64)(pa) - KERNBASE) / PGSIZE)
+int ref_count[(PHYSTOP - KERNBASE) / PGSIZE];
 struct spinlock ref_lock; // El lock para evitar que dos forks simultáneos sumen mal.
 
 void
@@ -41,8 +43,12 @@ freerange(void *pa_start, void *pa_end)
 {
   char *p;
   p = (char *)PGROUNDUP((uint64)pa_start);
-  for (; p + PGSIZE <= (char *)pa_end; p += PGSIZE)
+  for (; p + PGSIZE <= (char *)pa_end; p += PGSIZE) {
+    // REQ B: kfree decrementa el contador; al arrancar partimos en 1 para que
+    // llegue a 0 y la página entre a la lista de libres.
+    ref_count[INDICE_PAGINA(p)] = 1;
     kfree(p);
+  }
 }
 
 // Free the page of physical memory pointed at by pa,
@@ -56,6 +62,17 @@ kfree(void *pa)
 
   if (((uint64)pa % PGSIZE) != 0 || (char *)pa < end || (uint64)pa >= PHYSTOP)
     panic("kfree");
+
+  // REQ B: solo se devuelve la página cuando nadie más la usa.
+  acquire(&ref_lock);
+  if (ref_count[INDICE_PAGINA(pa)] < 1)
+    panic("kfree: contador de referencias invalido");
+  ref_count[INDICE_PAGINA(pa)]--;
+  if (ref_count[INDICE_PAGINA(pa)] > 0) {
+    release(&ref_lock);
+    return; // todavía hay otros procesos apuntando a esta página
+  }
+  release(&ref_lock);
 
   // Fill with junk to catch dangling refs.
   memset(pa, 1, PGSIZE);
@@ -82,8 +99,13 @@ kalloc(void)
     kmem.freelist = r->next;
   release(&kmem.lock);
 
-  if (r)
+  if (r) {
     memset((char *)r, 5, PGSIZE); // fill with junk
+    // REQ B: página recién entregada, un solo dueño.
+    acquire(&ref_lock);
+    ref_count[INDICE_PAGINA(r)] = 1;
+    release(&ref_lock);
+  }
   return (void *)r;
 }
 
@@ -91,11 +113,25 @@ kalloc(void)
 void
 inc_ref(uint64 pa)
 {
-  // pa es la dirección física bruta (ej: 0x80004000). Al dividirla por PGSIZE (4096),
-  // sacamos el índice exacto de esa página en nuestro arreglo (ej: índice 524292).
-  int index = pa / PGSIZE; 
-  
-  acquire(&ref_lock); // Bloqueamos para que nadie más toque el arreglo en este milisegundo
-  ref_count[index]++; // Le sumamos 1 porque el hijo nuevo ahora también usa esta memoria
-  release(&ref_lock); // Soltamos el lock
+  // Restamos KERNBASE y dividimos por PGSIZE para obtener el índice de la
+  // página en el arreglo.
+  int indice = INDICE_PAGINA(pa);
+
+  acquire(&ref_lock); // Bloqueamos para que nadie más toque el arreglo
+  if (ref_count[indice] < 1)
+    panic("inc_ref: pagina sin dueño");
+  ref_count[indice]++; // El hijo nuevo ahora también usa esta memoria
+  release(&ref_lock);
+}
+
+// REQ B: devuelve cuántos procesos apuntan a la página física pa.
+int
+cantidad_ref(uint64 pa)
+{
+  int cantidad;
+
+  acquire(&ref_lock);
+  cantidad = ref_count[INDICE_PAGINA(pa)];
+  release(&ref_lock);
+  return cantidad;
 }
